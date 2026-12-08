@@ -1,0 +1,58 @@
+AIM:
+To analyze Ethernet, IP, TCP and UDP packet formats using a
+PCAP file captured through Wireshark.
+
+1. PcapHeader Structure:
+   Stores global PCAP file information such as magic number,
+   version, snapshot length and network type.
+
+2. PacketHeader Structure:
+   Stores individual packet information such as timestamp,
+   captured packet length and original packet length.
+
+3. read16() Function:
+   Reads 2 bytes from packet data and converts them from
+   network byte order into a 16-bit integer.
+
+4. read32() Function:
+   Reads 4 bytes from packet data and converts them from
+   network byte order into a 32-bit integer.
+
+5. analyzeEthernet() Function:
+   Extracts and displays destination MAC address, source MAC
+   address and EtherType from the Ethernet header.
+
+6. analyzeIP() Function:
+   Extracts IPv4 version, header length, total length,
+   identification, TTL, protocol, source IP and destination IP.
+   It identifies TCP or UDP and calls the respective function.
+
+7. analyzeTCP() Function:
+   Extracts TCP source port, destination port, sequence number,
+   acknowledgment number, header length, flags, window size
+   and checksum.
+
+8. analyzeUDP() Function:
+   Extracts UDP source port, destination port, length
+   and checksum.
+
+9. main() Function:
+   Takes the PCAP filename from the user, opens the file,
+   reads the global header, validates the Ethernet format,
+   and processes packets one by one.
+   It calls the respective analysis functions and displays
+   the total number of packets analyzed.
+
+10. Memory Management:
+    Uses new[] to allocate memory for packet data and
+    delete[] to release memory after analysis.
+
+WORKING:
+Wireshark captures network packets and saves them in a PCAP file.
+The C++ program reads this file, analyzes the Ethernet header,
+then the IPv4 header, and finally analyzes the TCP or UDP header
+based on the protocol number.
+
+OUTPUT:
+Displays the header fields of Ethernet, IPv4, TCP and UDP
+packets along with the total number of packets analyzed.

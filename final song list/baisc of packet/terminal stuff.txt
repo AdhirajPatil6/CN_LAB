@@ -1,0 +1,46 @@
+
+:: 1. PING - Test network connectivity
+ping google.com
+ping 127.0.0.1
+
+:: 2. PATHPING - Check route and packet loss
+pathping google.com
+
+:: 3. IPCONFIG - Display IP configuration
+ipconfig
+ipconfig /all
+
+:: 4. IFCONFIG - Linux network configuration
+:: Run in Linux/WSL, not Windows CMD
+ifconfig
+ip addr
+
+:: 5. ARP - Display IP and MAC address mapping
+arp -a
+arp -d *
+
+:: 6. NETSTAT - Display network connections
+netstat -an
+netstat -ano
+netstat -r
+
+:: 7. NBTSTAT - Display NetBIOS information
+nbtstat -n
+nbtstat -c
+
+:: 8. NSLOOKUP - DNS lookup
+nslookup google.com
+nslookup 8.8.8.8
+
+:: 9. ROUTE - Display routing table
+route print
+
+:: 10. TRACERT - Trace network path
+tracert google.com
+tracert -d google.com
+
+:: 11. NMAP - Network scanning
+:: Requires Nmap installation
+nmap --version
+nmap 127.0.0.1
+nmap -sn 192.168.1.0/24

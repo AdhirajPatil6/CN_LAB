@@ -1,0 +1,832 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+m
+
+W
+max
+⁡
+=
+2
+m
+−
+1
+  
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+PRACTICAL 7: SELECTIVE REPEAT ARQ SLIDING WINDOW PROTOCOL
+
+QUESTION
+
+Write a program to simulate Selective Repeat mode of the Sliding Window
+Protocol in peer-to-peer mode and demonstrate the captured packets using
+Wireshark.
+
+PROGRAM OVERVIEW
+
+This program demonstrates the basic Selective Repeat ARQ mechanism using
+UDP sockets on Windows.
+
+There are two independent program modes:
+
+1.  SENDER
+    -   Sends DATA packets to the receiver.
+    -   Maintains an acknowledgement array.
+    -   Receives individual ACK messages.
+    -   Retransmits packets that have not been acknowledged.
+    -   Slides its sending window when consecutive packets are
+        acknowledged.
+2.  RECEIVER
+    -   Receives DATA packets.
+    -   Intentionally drops Packet 2 once to demonstrate packet loss.
+    -   Accepts and buffers packets that arrive out of order.
+    -   Sends an individual ACK for each accepted packet.
+    -   Delivers buffered packets in sequence when missing packets
+        arrive.
+
+IMPORTANT CONFIGURATION
+
+Sender port : 55011 Receiver port : 55012 Receiver IP : 127.0.0.1
+Transport protocol: UDP Total packets : 10 Window size : 4 Timeout : 2
+seconds Simulated loss : Packet 2, dropped once
+
+The program uses localhost (127.0.0.1), so sender and receiver run on
+the same computer. For two physical computers, the receiver IP and
+networking configuration must be changed accordingly.
+
+PART A: COMPLETE C++ CODE WITH EXPLANATORY COMMENTS
+
+#include #include #include #include <winsock2.h> #include <ws2tcpip.h>
+
+using namespace std;
+
+// Port on which the sender binds and receives ACK messages. const int
+SENDER_PORT = 55011;
+
+// Port on which the receiver listens for DATA packets. const int
+RECEIVER_PORT = 55012;
+
+// Total number of packets to be transmitted. const int TOTAL_PACKETS =
+10;
+
+// Maximum number of outstanding packets in the sender window. const int
+WINDOW_SIZE = 4;
+
+// Time to wait for an ACK before checking for missing ACKs. const int
+TIMEOUT_SECONDS = 2;
+
+// ============================================================ //
+SENDER FUNCTION //
+============================================================
+
+void sender() { // Create an IPv4 UDP socket. // AF_INET = IPv4 //
+SOCK_DGRAM = UDP // 0 = default protocol for UDP SOCKET sock =
+socket(AF_INET, SOCK_DGRAM, 0);
+
+    // 'local' stores the sender's local address.
+    // 'receiver' stores the receiver's destination address.
+    sockaddr_in local{}, receiver{};
+
+    // Configure the sender's local address.
+    local.sin_family = AF_INET;
+    local.sin_port = htons(SENDER_PORT);
+    local.sin_addr.s_addr = INADDR_ANY;
+
+    // Bind the sender socket to local UDP port 55011.
+    // This allows the sender to receive ACKs on this port.
+    bind(sock, (sockaddr*)&local, sizeof(local));
+
+    // Configure the receiver's IPv4 address and port.
+    receiver.sin_family = AF_INET;
+    receiver.sin_port = htons(RECEIVER_PORT);
+
+    // Convert the readable IPv4 address into binary format.
+    // 127.0.0.1 is the loopback address of the same computer.
+    inet_pton(AF_INET, "127.0.0.1", &receiver.sin_addr);
+
+    // acknowledged[i] is true when packet i has been acknowledged.
+    // Initially, no packet has been acknowledged.
+    bool acknowledged[TOTAL_PACKETS] = {false};
+
+    // base = sequence number of the oldest packet not yet cumulatively
+    // passed by the sender window.
+    int base = 0;
+
+    // nextSeq = sequence number of the next new packet to send.
+    int nextSeq = 0;
+
+    cout << "\\n--- SELECTIVE REPEAT SENDER STARTED ---\\n";
+
+    // Continue until every packet has been acknowledged.
+    while (base < TOTAL_PACKETS)
+    {
+        // ----------------------------------------------------
+        // 1. SEND PACKETS WITHIN THE SENDER WINDOW
+        // ----------------------------------------------------
+
+        // Send new packets while there is space in the window.
+        // nextSeq < base + WINDOW_SIZE limits outstanding packets.
+        // nextSeq < TOTAL_PACKETS prevents sending beyond packet 9.
+        while (nextSeq < base + WINDOW_SIZE &&
+               nextSeq < TOTAL_PACKETS)
+        {
+            // Construct an application-level DATA message.
+            // Example: DATA 0 Packet_0
+            string packet = "DATA " + to_string(nextSeq) +
+                            " Packet_" + to_string(nextSeq);
+
+            // Send the UDP datagram to the receiver.
+            sendto(sock, packet.c_str(), (int)packet.size(), 0,
+                   (sockaddr*)&receiver, sizeof(receiver));
+
+            cout << "Sent Packet " << nextSeq << endl;
+
+            // Move to the next sequence number.
+            nextSeq++;
+        }
+
+        // ----------------------------------------------------
+        // 2. WAIT FOR AN ACK OR TIMEOUT
+        // ----------------------------------------------------
+
+        // fd_set is used by select() to monitor sockets.
+        fd_set readSet;
+
+        // Clear the set before adding the sender socket.
+        FD_ZERO(&readSet);
+
+        // Monitor the sender socket for incoming data (ACKs).
+        FD_SET(sock, &readSet);
+
+        // Configure the timeout period.
+        timeval timeout{};
+        timeout.tv_sec = TIMEOUT_SECONDS;
+
+        // Wait for the socket to become readable.
+        // On Windows, the first argument to select() is ignored.
+        // A positive result means data is available.
+        // A zero result means the timeout expired.
+        int result = select(0, &readSet, NULL, NULL, &timeout);
+
+        if (result > 0)
+        {
+            // Buffer to store the incoming ACK message.
+            char buffer[1024] = {};
+
+            // 'from' stores the address of the ACK sender.
+            sockaddr_in from{};
+            int fromLen = sizeof(from);
+
+            // Receive the ACK datagram.
+            int bytes = recvfrom(sock, buffer, sizeof(buffer) - 1,
+                                 0, (sockaddr*)&from, &fromLen);
+
+            if (bytes > 0)
+            {
+                // Add the string terminator at the end of received data.
+                buffer[bytes] = '\\0';
+
+                string type;
+                int ack;
+
+                // Parse a message such as "ACK 2".
+                istringstream input(buffer);
+                input >> type >> ack;
+
+                // Check that the message is an ACK and its sequence
+                // number belongs to the currently outstanding range.
+                if (type == "ACK" &&
+                    ack >= base && ack < nextSeq &&
+                    ack < TOTAL_PACKETS)
+                {
+                    // Mark the packet acknowledged only once.
+                    if (!acknowledged[ack])
+                    {
+                        acknowledged[ack] = true;
+                        cout << "Received ACK " << ack << endl;
+                    }
+                }
+            }
+        }
+        else
+        {
+            // ------------------------------------------------
+            // 3. TIMEOUT: RETRANSMIT ONLY UNACKNOWLEDGED PACKETS
+            // ------------------------------------------------
+
+            cout << "\\nTIMEOUT! Checking unacknowledged packets...\\n";
+
+            // Check every packet currently sent but not yet
+            // passed by the sender window.
+            for (int i = base; i < nextSeq; i++)
+            {
+                // Selective Repeat retransmits only packets
+                // whose ACK has not been received.
+                if (!acknowledged[i])
+                {
+                    string packet = "DATA " + to_string(i) +
+                                    " Packet_" + to_string(i);
+
+                    // Retransmit only this unacknowledged packet.
+                    sendto(sock, packet.c_str(), (int)packet.size(), 0,
+                           (sockaddr*)&receiver, sizeof(receiver));
+
+                    cout << "Retransmitting Packet " << i << endl;
+                }
+            }
+        }
+
+        // ----------------------------------------------------
+        // 4. SLIDE THE SENDER WINDOW
+        // ----------------------------------------------------
+
+        // The sender window can move forward only across
+        // consecutive acknowledged packets starting at base.
+        // An ACK for a later packet is remembered, but it does
+        // not allow base to jump over an unacknowledged packet.
+        while (base < TOTAL_PACKETS && acknowledged[base])
+        {
+            base++;
+        }
+    }
+
+    cout << "\\nAll packets acknowledged successfully!\\n";
+
+    // Close the sender UDP socket.
+    closesocket(sock);
+
+}
+
+// ============================================================ //
+RECEIVER FUNCTION //
+============================================================
+
+void receiver() { // Create an IPv4 UDP socket for receiving DATA
+packets. SOCKET sock = socket(AF_INET, SOCK_DGRAM, 0);
+
+    sockaddr_in local{};
+
+    // Configure the receiver's local IPv4 address and port.
+    local.sin_family = AF_INET;
+    local.sin_port = htons(RECEIVER_PORT);
+    local.sin_addr.s_addr = INADDR_ANY;
+
+    // Bind the receiver socket to UDP port 55012.
+    bind(sock, (sockaddr*)&local, sizeof(local));
+
+    // received[i] is true if packet i has been received and stored.
+    bool received[TOTAL_PACKETS] = {false};
+
+    // expected is the next sequence number that can be delivered
+    // in order to the upper layer.
+    int expected = 0;
+
+    // This flag ensures Packet 2 is intentionally dropped only once.
+    bool dropped = false;
+
+    cout << "\\n--- SELECTIVE REPEAT RECEIVER STARTED ---\\n";
+
+    // Continue until all packets have been delivered in order.
+    while (expected < TOTAL_PACKETS)
+    {
+        char buffer[1024] = {};
+
+        // Stores the address of the sender of the incoming DATA.
+        sockaddr_in senderAddress{};
+        int senderLen = sizeof(senderAddress);
+
+        // Wait for a UDP datagram from the sender.
+        int bytes = recvfrom(sock, buffer, sizeof(buffer) - 1,
+                             0, (sockaddr*)&senderAddress, &senderLen);
+
+        if (bytes <= 0)
+            continue;
+
+        // Terminate the received message as a C-style string.
+        buffer[bytes] = '\\0';
+
+        string type, payload;
+        int seq;
+
+        // Parse a message such as "DATA 3 Packet_3".
+        istringstream input(buffer);
+        input >> type >> seq >> payload;
+
+        // Ignore messages that are not valid DATA messages,
+        // or contain a sequence number outside 0 to 9.
+        if (type != "DATA" || seq < 0 || seq >= TOTAL_PACKETS)
+            continue;
+
+        cout << "\\nReceived Packet " << seq << endl;
+
+        // ----------------------------------------------------
+        // 1. SIMULATE PACKET LOSS
+        // ----------------------------------------------------
+
+        // Drop Packet 2 the first time it reaches this point.
+        // 'continue' skips buffering and ACK transmission.
+        if (seq == 2 && !dropped)
+        {
+            cout << "Packet 2 intentionally dropped!\\n";
+            dropped = true;
+            continue;
+        }
+
+        // ----------------------------------------------------
+        // 2. CHECK WHETHER PACKET IS INSIDE RECEIVER WINDOW
+        // ----------------------------------------------------
+
+        // Accept packets whose sequence numbers are in the
+        // receiver's current window:
+        // expected <= seq < expected + WINDOW_SIZE.
+        if (seq >= expected && seq < expected + WINDOW_SIZE)
+        {
+            // Store a packet only if it has not already arrived.
+            if (!received[seq])
+            {
+                received[seq] = true;
+                cout << "Packet " << seq
+                     << " accepted and buffered.\\n";
+            }
+            else
+            {
+                // The packet was already received earlier.
+                cout << "Duplicate Packet " << seq << " received.\\n";
+            }
+        }
+        // A packet below 'expected' has already been delivered.
+        // It may be a retransmission caused by a lost ACK.
+        else if (seq < expected && received[seq])
+        {
+            cout << "Duplicate Packet " << seq << " received.\\n";
+        }
+        else
+        {
+            // Packet is outside the acceptable receiver window.
+            cout << "Packet outside receiver window discarded.\\n";
+            continue;
+        }
+
+        // ----------------------------------------------------
+        // 3. SEND AN INDIVIDUAL ACK
+        // ----------------------------------------------------
+
+        // Construct an individual ACK for this sequence number.
+        // Example: ACK 3
+        string response = "ACK " + to_string(seq);
+
+        // Send the ACK to the address from which DATA arrived.
+        sendto(sock, response.c_str(), (int)response.size(), 0,
+               (sockaddr*)&senderAddress, senderLen);
+
+        cout << "Sent ACK " << seq << endl;
+
+        // ----------------------------------------------------
+        // 4. DELIVER CONSECUTIVE PACKETS IN ORDER
+        // ----------------------------------------------------
+
+        // If the expected packet is available, deliver it.
+        // Continue while the following consecutive packets
+        // are also available in the receive buffer.
+        while (expected < TOTAL_PACKETS && received[expected])
+        {
+            cout << "Packet " << expected
+                 << " delivered in order.\\n";
+
+            expected++;
+        }
+    }
+
+    cout << "\\nAll packets received successfully!\\n";
+
+    // Close the receiver UDP socket.
+    closesocket(sock);
+
+}
+
+// ============================================================ // MAIN
+FUNCTION // ============================================================
+
+int main(int argc, char* argv[]) { WSADATA wsa;
+
+    // Initialize the Windows Winsock library, version 2.2.
+    // Networking functions should be used after successful
+    // Winsock initialization.
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+    {
+        cout << "Winsock initialization failed.\\n";
+        return 1;
+    }
+
+    // argc is the number of command-line arguments.
+    // argv contains the command-line argument strings.
+    // argv[1] selects whether this process is sender or receiver.
+    if (argc < 2)
+    {
+        cout << "Usage:\\n";
+        cout << "selective_repeat.exe sender\\n";
+        cout << "selective_repeat.exe receiver\\n";
+    }
+    else if (string(argv[1]) == "sender")
+    {
+        // Run sender mode.
+        sender();
+    }
+    else if (string(argv[1]) == "receiver")
+    {
+        // Run receiver mode.
+        receiver();
+    }
+    else
+    {
+        cout << "Invalid mode. Use sender or receiver.\\n";
+    }
+
+    // Release Winsock resources before program termination.
+    WSACleanup();
+
+    return 0;
+
+}
+
+// ============================================================ //
+COMPILATION AND EXECUTION //
+============================================================ // //
+Compile: // g++ selective_repeat.cpp -o selective_repeat.exe -lws2_32
+-std=c++17 // // Terminal 1 - start receiver first: //
+.\selective_repeat.exe receiver // // Terminal 2 - start sender: //
+.\selective_repeat.exe sender // // Wireshark display filter: //
+udp.port == 55011 || udp.port == 55012
+
+PART B: EXPLANATION OF IMPORTANT CONCEPTS
+
+1. WHAT IS SELECTIVE REPEAT ARQ?
+
+Selective Repeat ARQ is a sliding window error-control protocol. The
+sender can transmit multiple packets without waiting for an ACK after
+every packet. The receiver can accept and buffer packets that arrive out
+of order. The sender retransmits only packets whose ACKs have not been
+received.
+
+2. WHAT IS ARQ?
+
+ARQ stands for Automatic Repeat reQuest. It is an error-control method
+in which the receiver sends acknowledgements and the sender retransmits
+data when delivery is unsuccessful or an acknowledgement is not
+received.
+
+3. WHAT IS A SLIDING WINDOW?
+
+A sliding window limits how many packets can be sent without waiting for
+acknowledgement. As packets are acknowledged, the sender’s window moves
+forward and allows new packets to be transmitted.
+
+4. WHAT IS THE SENDER WINDOW?
+
+The sender window represents the range of sequence numbers that the
+sender is currently allowed to transmit or is tracking as outstanding.
+
+5. WHAT IS THE RECEIVER WINDOW?
+
+The receiver window represents the sequence-number range that the
+receiver is currently willing to accept and buffer.
+
+6. WHAT IS AN INDIVIDUAL ACK?
+
+An individual ACK identifies one particular packet. For example, ACK 3
+acknowledges packet number 3. It does not automatically acknowledge
+packets 0, 1 or 2.
+
+7. WHAT IS BUFFERING?
+
+Buffering means temporarily storing received packets in memory. In
+Selective Repeat, a packet can be stored even if an earlier packet is
+missing. It is delivered in order when the missing packet arrives.
+
+8. WHAT IS TIMEOUT?
+
+A timeout is a waiting period. If the sender does not receive an
+expected ACK within that period, it checks for packets that still need
+acknowledgement and retransmits them.
+
+9. WHAT IS RETRANSMISSION?
+
+Retransmission means sending a packet again because its ACK was not
+received or the packet is believed to have been lost.
+
+10. WHY IS UDP USED?
+
+UDP is connectionless and does not provide reliable delivery,
+sequencing, acknowledgements or retransmission by itself. This program
+implements a simple reliability mechanism at the application level to
+demonstrate ARQ concepts.
+
+PART C: IMPORTANT VARIABLES
+
+SENDER VARIABLES
+
+sock: Socket descriptor used for UDP communication.
+
+local: Stores the sender’s local IPv4 address and port.
+
+receiver: Stores the receiver’s destination IPv4 address and port.
+
+acknowledged[]: Boolean array. acknowledged[i] is true when packet i has
+been acknowledged by the receiver.
+
+base: Sequence number at the lower edge of the sender’s outstanding
+window. The sender advances it across consecutive acknowledged packets.
+
+nextSeq: Sequence number of the next new packet to send.
+
+readSet: Socket set monitored by select() for incoming ACK data.
+
+timeout: Specifies how long select() waits for incoming data.
+
+result: Stores the return value of select().
+
+ack: Sequence number extracted from an ACK message.
+
+RECEIVER VARIABLES
+
+received[]: Boolean array. received[i] is true when packet i has been
+accepted and stored by the receiver.
+
+expected: Sequence number of the next packet to deliver in order.
+
+dropped: Boolean flag that makes the receiver drop Packet 2 only once.
+
+seq: Sequence number extracted from an incoming DATA message.
+
+payload: The packet’s data portion, such as Packet_3.
+
+senderAddress: Stores the sender’s address so that the receiver can send
+an ACK back to the correct endpoint.
+
+PART D: IMPORTANT FUNCTIONS
+
+socket(): Creates a communication endpoint.
+
+bind(): Assigns a local IP address and port to a socket.
+
+htons(): Converts a 16-bit port number from host byte order to network
+byte order.
+
+inet_pton(): Converts an IPv4 or IPv6 address from readable text into
+binary network format.
+
+sendto(): Sends a UDP datagram to a specified destination address.
+
+recvfrom(): Receives a UDP datagram and can also return the sender’s
+address.
+
+select(): Waits for a socket to become ready for reading, subject to a
+timeout.
+
+FD_ZERO(): Clears a socket set.
+
+FD_SET(): Adds a socket to a socket set.
+
+closesocket(): Closes a Windows socket.
+
+WSAStartup(): Initializes the Winsock library.
+
+WSACleanup(): Releases Winsock resources.
+
+PART E: EXPECTED WORKING SEQUENCE
+
+Initial configuration: Total packets = 10 Window size = 4 Timeout = 2
+seconds Packet 2 is intentionally dropped once.
+
+Initial sender window: [0, 1, 2, 3]
+
+Sender transmits: DATA 0 DATA 1 DATA 2 DATA 3
+
+Receiver behavior: Packet 0 is accepted and ACK 0 is sent. Packet 1 is
+accepted and ACK 1 is sent. Packet 2 is intentionally dropped; no ACK 2
+is sent. Packet 3 is accepted and buffered; ACK 3 is sent.
+
+Important observation: Packet 3 can be acknowledged and buffered even
+though Packet 2 is missing. The receiver cannot deliver Packet 3 in
+order yet.
+
+Sender behavior: ACK 0 and ACK 1 are recorded. ACK 3 is recorded. The
+sender’s base cannot move beyond packet 2 because ACK 2 is still
+missing. The sender can send additional packets as space becomes
+available.
+
+After timeout: The sender checks its outstanding packets. It retransmits
+only packets whose acknowledged[] value is false. In the intended
+demonstration, Packet 2 is retransmitted.
+
+Receiver after retransmission: Packet 2 is accepted. ACK 2 is sent. The
+receiver now has the consecutive packets 2, 3 and any later buffered
+packets, so it delivers available consecutive packets in order.
+
+Final behavior: The sender continues until all packets are acknowledged.
+The receiver continues until all packets have been delivered in order.
+
+NOTE ABOUT OUTPUT ORDER: Sender and receiver run as separate processes.
+Their console messages may appear at different times. UDP delivery and
+operating system scheduling can affect the exact interleaving of
+messages.
+
+PART F: WIRESHARK ANALYSIS
+
+1.  Open Wireshark.
+2.  Select the loopback capture interface (Npcap Loopback Adapter).
+3.  Start packet capture before starting the sender.
+4.  Start the receiver in Terminal 1: .\selective_repeat.exe receiver
+5.  Start the sender in Terminal 2: .\selective_repeat.exe sender
+6.  Apply this display filter: udp.port == 55011 || udp.port == 55012
+
+Expected communication:
+
+DATA: Source port = 55011 Destination port = 55012
+
+ACK: Source port = 55012 Destination port = 55011
+
+Example application-level UDP payloads: DATA 0 Packet_0 DATA 1 Packet_1
+DATA 2 Packet_2 ACK 0 ACK 1 ACK 3 DATA 2 Packet_2 (retransmission) ACK 2
+
+Wireshark displays UDP datagrams and their payloads. It does not
+automatically know that a datagram is a Selective Repeat retransmission.
+Compare the payload and sequence number to identify the repeated DATA
+message.
+
+Because this program uses localhost, capture on the loopback adapter.
+Capturing only on a physical Wi-Fi or Ethernet adapter may not show
+loopback traffic.
+
+PART G: GO-BACK-N VS SELECTIVE REPEAT
+
+Feature Go-Back-N Selective Repeat
+
+ACK type Cumulative Individual Out-of-order acceptance Usually no Yes
+Receiver buffering No Yes Retransmission Lost packet and Only missing or
+subsequent packets unacknowledged packets Efficiency after loss Lower
+Higher Complexity Simpler More complex
+
+PART H: VIVA QUESTIONS AND ANSWERS
+
+Q1. What is Selective Repeat ARQ? A. It is a sliding window protocol in
+which only lost or unacknowledged packets are retransmitted. The
+receiver can accept and buffer out-of-order packets.
+
+Q2. What is the full form of ARQ? A. Automatic Repeat reQuest.
+
+Q3. Why is it called Selective Repeat? A. Because the sender selectively
+retransmits only the packets that have not been acknowledged.
+
+Q4. Can the receiver accept Packet 3 when Packet 2 is missing? A. Yes.
+It can buffer Packet 3 and send ACK 3, but it waits for Packet 2 before
+delivering Packet 3 in order.
+
+Q5. What happens when an ACK is lost? A. The sender may retransmit the
+corresponding packet. The receiver recognizes the duplicate and can send
+the ACK again.
+
+Q6. What is the purpose of the received[] array? A. It records which
+packets have been received and buffered.
+
+Q7. What is the purpose of acknowledged[]? A. It records which packets
+have been acknowledged by the receiver.
+
+Q8. What does base represent? A. It represents the oldest outstanding
+sequence number at the lower edge of the sender window.
+
+Q9. What does expected represent? A. It represents the next sequence
+number that the receiver must deliver in order.
+
+Q10. Why is UDP used? A. UDP does not provide built-in reliability, so
+the program can demonstrate acknowledgements, timeouts and
+retransmissions itself.
+
+Q11. What is the maximum Selective Repeat window size? A. For an m-bit
+sequence number, the maximum window size is 2^(m-1), to avoid ambiguity
+between old and new sequence numbers after sequence-number wraparound.
+
+Q12. Which ports are used? A. Sender uses UDP port 55011 and receiver
+uses UDP port 55012.
+
+Q13. What is 127.0.0.1? A. It is the IPv4 loopback address, which refers
+to the same computer.
+
+Q14. Which Wireshark filter is used? A. udp.port == 55011 || udp.port ==
+55012
+
+Q15. Does Wireshark identify the retransmission automatically? A. Not
+necessarily. The user identifies it by comparing repeated
+application-level DATA payloads and sequence numbers.
+
+PART I: IMPORTANT IMPLEMENTATION LIMITATIONS
+
+This is a teaching simulation of the main Selective Repeat ideas. It is
+not a complete production-grade or textbook implementation.
+
+1.  The sender uses one select() timeout for the outstanding window. A
+    full Selective Repeat implementation normally maintains a separate
+    timer for each outstanding packet.
+
+2.  The program uses sequence numbers 0 through 9 and does not implement
+    sequence-number wraparound.
+
+3.  Packet 2 is intentionally dropped only once.
+
+4.  The return values of socket(), bind(), sendto() and several other
+    socket operations are not checked in this original program. A robust
+    implementation should check these errors.
+
+5.  The sender accepts ACKs only when their sequence number is between
+    base and nextSeq. This is a simplified validation strategy.
+
+6.  Both processes use 127.0.0.1. This demonstrates two peer processes
+    on one computer, not two separate physical computers.
+
+7.  The receiver’s expected value advances as packets are delivered. The
+    receive array retains the history of received packets, which also
+    helps it recognize duplicates.
+
+FINAL SUMMARY
+
+The program demonstrates the central concepts of Selective Repeat ARQ:
+
+-   Multiple packets can be sent within a sliding window.
+-   Each packet receives an individual acknowledgement.
+-   Out-of-order packets can be accepted and buffered.
+-   The receiver delivers data in order.
+-   The sender retransmits only packets that remain unacknowledged.
+-   UDP packets can be observed in Wireshark using the specified ports.
+
+The most important example is Packet 2 being lost while Packet 3 is
+received, buffered and acknowledged. When Packet 2 is retransmitted, the
+receiver can deliver Packet 2 and then the already-buffered Packet 3.
+
+
+

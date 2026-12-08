@@ -1,0 +1,112 @@
+
+enable
+configure terminal
+
+hostname R1
+
+
+interface gigabitEthernet 0/0
+ip address 192.168.1.1 255.255.255.0
+no shutdown
+exit
+
+
+interface gigabitEthernet 0/1
+ip address 10.0.12.1 255.255.255.252
+no shutdown
+exit
+
+
+interface gigabitEthernet 0/2
+ip address 10.0.13.1 255.255.255.252
+no shutdown
+exit
+
+
+router ospf 1
+router-id 1.1.1.1
+network 192.168.1.0 0.0.0.255 area 0
+network 10.0.12.0 0.0.0.3 area 0
+network 10.0.13.0 0.0.0.3 area 0
+
+end
+---------------------------------
+
+enable
+configure terminal
+
+hostname R2
+
+
+interface gigabitEthernet 0/0
+ip address 192.168.2.1 255.255.255.0
+no shutdown
+exit
+
+interface gigabitEthernet 0/1
+ip address 10.0.12.2 255.255.255.252
+no shutdown
+exit
+
+interface gigabitEthernet 0/2
+ip address 10.0.23.1 255.255.255.252
+no shutdown
+exit
+
+router ospf 1
+router-id 2.2.2.2
+network 192.168.2.0 0.0.0.255 area 0
+network 10.0.12.0 0.0.0.3 area 0
+network 10.0.23.0 0.0.0.3 area 0
+
+end
+---------------------------------
+
+enable
+configure terminal
+
+hostname R3
+
+interface gigabitEthernet 0/0
+ip address 192.168.3.1 255.255.255.0
+no shutdown
+exit
+
+interface gigabitEthernet 0/1
+ip address 10.0.13.2 255.255.255.252
+no shutdown
+exit
+
+interface gigabitEthernet 0/2
+ip address 10.0.23.2 255.255.255.252
+no shutdown
+exit
+
+router ospf 1
+router-id 3.3.3.3
+network 192.168.3.0 0.0.0.255 area 0
+network 10.0.13.0 0.0.0.3 area 0
+network 10.0.23.0 0.0.0.3 area 0
+
+end
+-----------------------------
+show ip interface brief
+show ip ospf neighbor
+show ip protocols
+show ip route
+show ip ospf database
+--------------------------
+PC0
+IP: 192.168.1.2
+Mask: 255.255.255.0
+Gateway: 192.168.1.1
+
+PC1
+IP: 192.168.2.2
+Mask: 255.255.255.0
+Gateway: 192.168.2.1
+
+PC2
+IP: 192.168.3.2
+Mask: 255.255.255.0
+Gateway: 192.168.3.1
